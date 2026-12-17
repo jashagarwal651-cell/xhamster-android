@@ -6,15 +6,15 @@ import androidx.compose.ui.graphics.Color
 
 private val DarkColorScheme = darkColorScheme(
     primary = Color(0xFF38BDF8),
-    onPrimary = Color.Black,
-    primaryContainer = Color(0xFF0369A1),
-    onPrimaryContainer = Color.White,
-    background = Color(0xFF0F172A),
+    onPrimary = Color(0xFF0F172A),
+    primaryContainer = Color(0xFF0284C7),
+    onPrimaryContainer = Color(0xFFFFFFFF),
+    secondary = Color(0xFF38BDF8),
+    onSecondary = Color(0xFF0F172A),
+    background = Color(0xFF090D16),
     onBackground = Color(0xFFF8FAFC),
-    surface = Color(0xFF1E293B),
-    onSurface = Color(0xFFF8FAFC),
-    surfaceVariant = Color(0xFF334155),
-    onSurfaceVariant = Color(0xFF94A3B8)
+    surface = Color(0xFF111827),
+    onSurface = Color(0xFFF8FAFC)
 )
 
 @Composable

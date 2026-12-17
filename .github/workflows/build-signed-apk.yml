@@ -8,6 +8,11 @@ jobs:
   build-apk:
     runs-on: ubuntu-latest
     steps:
+      - name: Configure Git Global Identity
+        run: |
+          git config --global user.name "SiteForge Bot"
+          git config --global user.email "bot@siteforge.studio"
+
       - name: Checkout generated native project
         uses: actions/checkout@v4
 
