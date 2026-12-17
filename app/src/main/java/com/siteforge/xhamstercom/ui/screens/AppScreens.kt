@@ -1,5 +1,4 @@
 package com.siteforge.xhamstercom.ui.screens
-
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.clickable
@@ -12,38 +11,41 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.siteforge.xhamstercom.data.ArticleItem
 import com.siteforge.xhamstercom.data.SiteRepository
-import com.siteforge.xhamstercom.data.VideoItem
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppScreens() {
-    val context = LocalContext.current
-    var selectedTab by remember { mutableStateOf(0) }
+fun MainScreen() {
+    var selectedTab by remember { mutableIntStateOf(0) }
     val titles = listOf("Home", "Live Sex", "Nude Chat", "Categories")
-    
-    var itemsList by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
+
+    var itemsList by remember { mutableStateOf<List<ArticleItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var searchQuery by remember { mutableStateOf("") }
+    var isSearchActive by remember { mutableStateOf(false) }
     var bookmarkedIds by remember { mutableStateOf(setOf<String>()) }
-    var selectedVideo by remember { mutableStateOf<VideoItem?>(null) }
+    var selectedItemForDetail by remember { mutableStateOf<ArticleItem?>(null) }
 
     val coroutineScope = rememberCoroutineScope()
 
-    fun loadData(tabIndex: Int) {
-        isLoading = true
+    val loadData = { tabIndex: Int ->
         coroutineScope.launch {
-            itemsList = when (tabIndex) {
-                0 -> SiteRepository.fetchHomeVideos()
-                1 -> SiteRepository.fetchLiveSex()
-                2 -> SiteRepository.fetchNudeChat()
-                3 -> SiteRepository.fetchCategories()
-                else -> SiteRepository.fetchHomeVideos()
+            isLoading = true
+            val url = when (tabIndex) {
+                0 -> "https://blackbox.xhamster.com/LUcpB/f/recommended_mobile_1_straight.json"
+                1 -> "https://blackbox.xhamster.com/m2a53/f/contextual_mobile_straight.json"
+                2 -> "https://blackbox.xhamster.com/LUcpB/f/recommended_mobile_1_straight.json"
+                else -> "https://blackbox.xhamster.com/m2a53/f/contextual_mobile_straight.json"
             }
+            val cat = titles[tabIndex]
+            itemsList = SiteRepository.fetchFeed(url, cat)
             isLoading = false
         }
     }
@@ -52,21 +54,44 @@ fun AppScreens() {
         loadData(selectedTab)
     }
 
+    val filteredItems = itemsList.filter {
+        it.title.contains(searchQuery, ignoreCase = true) ||
+                it.summary.contains(searchQuery, ignoreCase = true)
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        text = when (selectedTab) {
-                            0 -> "Xhamster HD Tube"
-                            1 -> "Live Sex Cams"
-                            2 -> "Nude Chat"
-                            else -> "Categories"
-                        },
-                        fontWeight = FontWeight.Bold
-                    )
+                    if (isSearchActive) {
+                        TextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text("Search videos...") },
+                            singleLine = true,
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        Text(
+                            text = "Xhamster - ${titles[selectedTab]}",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 },
                 actions = {
+                    IconButton(onClick = {
+                        isSearchActive = !isSearchActive
+                        if (!isSearchActive) searchQuery = ""
+                    }) {
+                        Icon(
+                            imageVector = if (isSearchActive) Icons.Default.Close else Icons.Default.Search,
+                            contentDescription = "Search"
+                        )
+                    }
                     IconButton(onClick = { loadData(selectedTab) }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh")
                     }
@@ -78,9 +103,7 @@ fun AppScreens() {
             )
         },
         bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surface
-            ) {
+            NavigationBar {
                 titles.forEachIndexed { index, title ->
                     NavigationBarItem(
                         icon = {
@@ -101,161 +124,185 @@ fun AppScreens() {
                 }
             }
         }
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(horizontal = 16.dp)
-        ) {
-            Spacer(modifier = Modifier.height(8.dp))
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Search videos, models, categories...") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                singleLine = true,
-                shape = MaterialTheme.shapes.medium
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-
+    } { padding ->
+        Box(modifier = Modifier.padding(padding).fillMaxSize()) {
             if (isLoading) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+            } else if (filteredItems.isEmpty()) {
+                Column(
+                    modifier = Modifier.align(Alignment.Center).padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        Icons.Default.Info,
+                        contentDescription = null,
+                        modifier = Modifier.size(48.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("No videos found", style = MaterialTheme.typography.bodyLarge)
                 }
             } else {
-                val filtered = itemsList.filter {
-                    it.title.contains(searchQuery, true) || it.author.contains(searchQuery, true)
-                }
-
-                if (filtered.isEmpty()) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(text = "No items found", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                } else {
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        items(filtered) { item ->
-                            VideoCard(
-                                item = item,
-                                isBookmarked = bookmarkedIds.contains(item.id),
-                                onBookmarkToggle = {
-                                    bookmarkedIds = if (bookmarkedIds.contains(item.id)) {
-                                        bookmarkedIds - item.id
-                                    } else {
-                                        bookmarkedIds + item.id
-                                    }
-                                },
-                                onClick = { selectedVideo = item }
-                            )
-                        }
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(filteredItems, key = { it.id }) {
+                        ArticleCard(
+                            item = it,
+                            isBookmarked = bookmarkedIds.contains(it.id),
+                            onBookmarkClick = {
+                                bookmarkedIds = if (bookmarkedIds.contains(it.id)) {
+                                    bookmarkedIds - it.id
+                                } else {
+                                    bookmarkedIds + it.id
+                                }
+                            },
+                            onClick = { selectedItemForDetail = it }
+                        )
                     }
                 }
             }
         }
-    }
 
-    selectedVideo?.let { video ->
-        AlertDialog(
-            onDismissRequest = { selectedVideo = null },
-            title = { Text(video.title) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(text = "Author / Channel: ${video.author}")
-                    Text(text = "Duration / Status: ${video.duration}")
-                    Text(text = "Stats / Views: ${video.views}")
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Stream high quality 4K/HD hardcore content directly on native player or site.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(video.videoUrl))
-                        context.startActivity(intent)
-                        selectedVideo = null
-                    }
-                ) {
-                    Text("Open in Browser")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { selectedVideo = null }) {
-                    Text("Close")
-                }
-            }
-        )
+        selectedItemForDetail = selectedItemForDetail?.let { item ->
+            DetailBottomSheet(
+                item = item,
+                onDismiss = { selectedItemForDetail = null }
+            )
+            item
+        }
     }
 }
 
 @Composable
-fun VideoCard(
-    item: com.siteforge.xhamstercom.data.VideoItem,
+fun ArticleCard(
+    item: ArticleItem,
     isBookmarked: Boolean,
-    onBookmarkToggle: () -> Unit,
+    onBookmarkClick: () -> Unit,
     onClick: () -> Unit
 ) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() },
+            .clickable(onClick = onClick),
+        shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(200.dp)
             ) {
+                AsyncImage(
+                    model = item.imageUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
                 Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    shape = MaterialTheme.shapes.small
+                    color = MaterialTheme.colorScheme.primary,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier
+                        .padding(8.dp)
+                        .align(Alignment.TopStart)
                 ) {
                     Text(
-                        text = item.duration,
+                        text = item.views,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                IconButton(onClick = onBookmarkToggle, modifier = Modifier.size(32.dp)) {
-                    Icon(
-                        imageVector = if (isBookmarked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        contentDescription = "Bookmark",
-                        tint = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onPrimary
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            Column(modifier = Modifier.padding(12.dp)) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = item.summary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = item.category,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    IconButton(onClick = onBookmarkClick) {
+                        Icon(
+                            imageVector = if (isBookmarked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            contentDescription = "Bookmark",
+                            tint = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DetailBottomSheet(
+    item: ArticleItem,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp)
+                .navigationBarsPadding()
+        ) {
+            AsyncImage(
+                model = item.imageUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(220.dp)
+                    .align(Alignment.CenterHorizontally)
+            )
+            Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = item.title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                maxLines = 2
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
             )
-            Spacer(modifier = Modifier.height(4.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = item.summary,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(24.dp))
+            Button(
+                onClick = {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(item.link))
+                    context.startActivity(intent)
+                },
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    text = item.author,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = item.views,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Icon(Icons.Default.PlayArrow, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Stream Full Video Online")
             }
+            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 }

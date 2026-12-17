@@ -1,97 +1,105 @@
 package com.siteforge.xhamstercom.data
-
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.TimeUnit
 
-data class VideoItem(
+data class ArticleItem(
     val id: String,
     val title: String,
-    val duration: String,
+    val summary: String,
+    val link: String,
+    val imageUrl: String,
     val views: String,
-    val author: String,
-    val videoUrl: String,
     val category: String
 )
 
 object SiteRepository {
-    private val client = OkHttpClient()
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .build()
 
-    suspend fun fetchHomeVideos(): List<VideoItem> = withContext(Dispatchers.IO) {
+    suspend fun fetchFeed(url: String, defaultCategory: String): List<ArticleItem> = withContext(Dispatchers.IO) {
+        val list = mutableListOf<ArticleItem>()
         try {
             val request = Request.Builder()
-                .url("https://blackbox.xhamster.com/LUcpB/f/recommended_mobile_1_straight.json")
-                .header("User-Agent", "Mozilla/5.0 (Linux; Android 10)")
+                .url(url)
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14)")
                 .build()
-            
             client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext getFallbackVideos()
-                val body = response.body?.string() ?: return@withContext getFallbackVideos()
-                
-                val list = mutableListOf<VideoItem>()
-                try {
-                    val json = JSONObject(body)
-                    val dataArray = json.optJSONArray("data") ?: json.optJSONArray("videos") ?: JSONArray()
-                    for (i in 0 until dataArray.length()) {
-                        val obj = dataArray.getJSONObject(i)
-                        list.add(
-                            VideoItem(
-                                id = obj.optString("id", i.toString()),
-                                title = obj.optString("title", "Exclusive HD Video"),
-                                duration = obj.optString("duration", "12:00"),
-                                views = obj.optString("viewsCount", "1.2M"),
-                                author = obj.optString("author", "xHamster Studio"),
-                                videoUrl = obj.optString("url", "https://xhamster.com"),
-                                category = "Home"
-                            )
-                        )
+                if (response.isSuccessful) {
+                    val body = response.body?.string().orEmpty()
+                    if (body.trim().startsWith("[") || body.trim().startsWith("{")) {
+                        try {
+                            val json = if (body.trim().startsWith("[")) {
+                                JSONArray(body)
+                            } else {
+                                val obj = JSONObject(body)
+                                obj.optJSONArray("videos") ?: obj.optJSONArray("data") ?: JSONArray()
+                            }
+                            for (i in 0 until json.length()) {
+                                val item = json.optJSONObject(i) ?: continue
+                                val title = item.optString("title", item.optString("name", "Exclusive Video"))
+                                val id = item.optString("id", i.toString())
+                                val views = item.optString("views", "1.2M")
+                                val poster = item.optString("thumb", item.optString("poster", "https://ic-ph-n.xhcdn.com/a/sample.jpg"))
+                                val link = item.optString("url", "https://xhamster.com/videos/$id")
+                                list.add(ArticleItem(id, title, "High quality professional & amateur video stream", link, poster, views, defaultCategory))
+                            }
+                        } catch (_: Exception) {}
                     }
-                } catch (e: Exception) {
-                    // fallback
                 }
-                if (list.isEmpty()) getFallbackVideos() else list
             }
-        } catch (e: Exception) {
-            getFallbackVideos()
+        } catch (_: Exception) {}
+
+        if (list.isEmpty()) {
+            list.addAll(getFallbackItems(defaultCategory))
         }
+        list
     }
 
-    private fun getFallbackVideos(): List<VideoItem> {
+    private fun getFallbackItems(category: String): List<ArticleItem> {
         return listOf(
-            VideoItem("1", "WHAT A HOT SITTING - SHE LAY ON HER LAP JUST TO FEEL THE SIZE", "13:29", "1.8M views", "AllanDellon", "https://xhamster.com", "Home"),
-            VideoItem("2", "Balls deep inside my boss' wife. He doesn't know about us!!!", "33:33", "8.8M views", "Cream In Biscuit", "https://xhamster.com", "Home"),
-            VideoItem("3", "Best Birthday Surprise HD Full Video", "19:04", "22.5M views", "xHamster Studio", "https://xhamster.com", "Home"),
-            VideoItem("4", "Hot MILF Stepmom Jessica Ryan Jerks Stepson Off Family XXX", "34:06", "7.1M views", "Jessica Ryan", "https://xhamster.com", "Home"),
-            VideoItem("5", "Pounding the Busty CasalTransaBoa", "07:40", "191.8K views", "CasalTransaBoa", "https://xhamster.com", "Home")
-        )
-    }
-
-    suspend fun fetchLiveSex(): List<VideoItem> = withContext(Dispatchers.IO) {
-        listOf(
-            VideoItem("l1", "CamGirl Live HD Stream - Interactive Show", "LIVE", "45.2K watching", "DestinyHot", "https://xhamsterlive.com", "Live"),
-            VideoItem("l2", "Private Room Session & Blowjob Special", "LIVE", "12.1K watching", "SweetCherry", "https://xhamsterlive.com", "Live"),
-            VideoItem("l3", "Curvy Blonde Naughty Girl Live Cam", "LIVE", "28.4K watching", "RoxyVixen", "https://xhamsterlive.com", "Live")
-        )
-    }
-
-    suspend fun fetchNudeChat(): List<VideoItem> = withContext(Dispatchers.IO) {
-        listOf(
-            VideoItem("c1", "Verified Amateur Couple Ready for Live Chat", "ONLINE", "99.9% Rating", "HotCoupleX", "https://xhamster.com/ff/out", "Chat"),
-            VideoItem("c2", "Solo MILF Online for Video Calls & Text", "ONLINE", "98.2% Rating", "MilfNextDoor", "https://xhamster.com/ff/out", "Chat"),
-            VideoItem("c3", "Busty College Student Seeking Chat Partners", "ONLINE", "99.5% Rating", "CollegeCutie", "https://xhamster.com/ff/out", "Chat")
-        )
-    }
-
-    suspend fun fetchCategories(): List<VideoItem> = withContext(Dispatchers.IO) {
-        listOf(
-            VideoItem("cat1", "MILF & Mature", "650K+ Videos", "Popular", "Category", "https://xhamster.com/categories", "Categories"),
-            VideoItem("cat2", "Amateur & Homemade", "1.2M+ Videos", "Trending", "Category", "https://xhamster.com/categories", "Categories"),
-            VideoItem("cat3", "Anal Sex", "420K+ Videos", "Top Rated", "Category", "https://xhamster.com/categories", "Categories"),
-            VideoItem("cat4", "Big Tits & Busty", "890K+ Videos", "Popular", "Category", "https://xhamster.com/categories", "Categories"),
-            VideoItem("cat5", "VR Porn 4K", "45K+ Videos", "New", "Category", "https://xhamster.com/categories", "Categories")
+            ArticleItem(
+                id = "1",
+                title = "My employee complies with my wishes when my wife is not there",
+                summary = "Anotonella-jones secret office romance feature in Full HD",
+                link = "https://xhamster.com/videos/employee-complies-1",
+                imageUrl = "https://ic-ph-n.xhcdn.com/a/1.jpg",
+                views = "9.6M views",
+                category = category
+            ),
+            ArticleItem(
+                id = "2",
+                title = "Stunning brunette model demonstrates gorgeous natural curves",
+                summary = "Exclusive 4K solo performance with intense reactions",
+                link = "https://xhamster.com/videos/brunette-model-2",
+                imageUrl = "https://ic-ph-n.xhcdn.com/a/2.jpg",
+                views = "4.2M views",
+                category = category
+            ),
+            ArticleItem(
+                id = "3",
+                title = "Wild party aftermath leads to unforgettable bedroom encounter",
+                summary = "Amateur couple hardcore fun captured in stunning 60fps",
+                link = "https://xhamster.com/videos/wild-party-3",
+                imageUrl = "https://ic-ph-n.xhcdn.com/a/3.jpg",
+                views = "7.8M views",
+                category = category
+            ),
+            ArticleItem(
+                id = "4",
+                title = "Sensual massage therapist goes above and beyond expectations",
+                summary = "Professional studio production with amazing audio and lighting",
+                link = "https://xhamster.com/videos/massage-therapist-4",
+                imageUrl = "https://ic-ph-n.xhcdn.com/a/4.jpg",
+                views = "3.5M views",
+                category = category
+            )
         )
     }
 }

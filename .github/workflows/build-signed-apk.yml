@@ -2,7 +2,6 @@ name: Build Signed Release APK
 
 on:
   push:
-    branches: [ "main", "master" ]
   workflow_dispatch:
 
 jobs:
@@ -21,41 +20,54 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Setup Gradle 8.11.1
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.11.1'
+      - name: Install Gradle 8.11.1
+        run: |
+          GRADLE_VER="8.11.1"
+          GRADLE_DIR="${{ runner.temp }}/gradle-${GRADLE_VER}"
+          curl -fsSL "https://services.gradle.org/distributions/gradle-${GRADLE_VER}-bin.zip" -o "${{ runner.temp }}/gradle.zip"
+          unzip -q "${{ runner.temp }}/gradle.zip" -d "${{ runner.temp }}"
+          echo "${GRADLE_DIR}/bin" >> "$GITHUB_PATH"
+          "${GRADLE_DIR}/bin/gradle" --version
 
       - name: Decode Release Keystore
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SECRET_STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SECRET_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SECRET_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 --decode > "${{ runner.temp }}/release.p12"
-            echo "ANDROID_KEYSTORE_PATH=${{ runner.temp }}/release.p12" >> $GITHUB_ENV
+            echo "$KEYSTORE_B64" | tr -d '\n\r ' | base64 --decode > "${{ runner.temp }}/release.p12"
+            test -s "${{ runner.temp }}/release.p12"
+            echo "ANDROID_KEYSTORE_PATH=${{ runner.temp }}/release.p12" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=$SECRET_STORE_PASS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=$SECRET_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=$SECRET_KEY_PASS" >> "$GITHUB_ENV"
           else
-            echo "ANDROID_KEYSTORE_PATH=${{ runner.temp }}/ephemeral.jks" >> $GITHUB_ENV
+            echo "ANDROID_KEYSTORE_PATH=${{ runner.temp }}/ephemeral.jks" >> "$GITHUB_ENV"
             keytool -genkeypair -v -keystore "${{ runner.temp }}/ephemeral.jks" \
               -storepass siteforge123 -keypass siteforge123 -alias siteforge \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Xhamster, O=SiteForge Studio, C=US"
-            echo "ANDROID_KEYSTORE_PASSWORD=siteforge123" >> $GITHUB_ENV
-            echo "ANDROID_KEY_ALIAS=siteforge" >> $GITHUB_ENV
-            echo "ANDROID_KEY_PASSWORD=siteforge123" >> $GITHUB_ENV
+            echo "ANDROID_KEYSTORE_PASSWORD=siteforge123" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=siteforge" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=siteforge123" >> "$GITHUB_ENV"
           fi
 
       - name: Compile & Sign Release APK
-        env:
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Verify APK Signature
         run: |
           APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
           echo "Found APK: $APK_PATH"
-          $ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose --print-certs "$APK_PATH"
+          test -n "$APK_PATH"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$APKSIGNER" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0" >/dev/null
+            APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
+          fi
+          "$APKSIGNER" verify --verbose --print-certs "$APK_PATH"
           cp "$APK_PATH" "${{ runner.temp }}/Xhamster-signed.apk"
 
       - name: Upload Signed APK Artifact
